@@ -87,8 +87,9 @@ export const isDoubleSided = (side, forceDouble) => side === 'double' || (side =
  */
 export function visibleBounds(alpha, imgW, imgH, frames, px) {
   const frameH = Math.floor(imgH / frames);
-  const x0 = Math.max(0, Math.floor(px[0])), x1 = Math.min(imgW, Math.ceil(px[2]));
-  const y0 = Math.max(0, Math.floor(px[1])), y1 = Math.min(frameH, Math.ceil(px[3]));
+  const x0 = Math.max(0, Math.min(imgW - 1, Math.floor(px[0]))), y0 = Math.max(0, Math.min(frameH - 1, Math.floor(px[1])));
+  // a zero-width / zero-height uv region still shows one stretched row or column of texels
+  const x1 = Math.min(imgW, Math.max(x0 + 1, Math.ceil(px[2]))), y1 = Math.min(frameH, Math.max(y0 + 1, Math.ceil(px[3])));
   if (x1 <= x0 || y1 <= y0) return undefined;
   let minX = Infinity, maxX = -1, minY = Infinity, maxY = -1;
   for (let f = 0; f < frames; f++) {
@@ -107,14 +108,21 @@ export function visibleBounds(alpha, imgW, imgH, frames, px) {
   return maxX < 0 ? null : [minX, minY, maxX + 1, maxY + 1];
 }
 
-/** Merges all frames of an animated strip into ONE frame-sized mask (max alpha), so per-face scans stay cheap. */
-export function unionFrames(alpha, w, h, frames) {
+/**
+ * Merges all frames of an animated strip into ONE frame-sized mask used for the bounding box.
+ * A pixel counts only if it is visible in at least `minShare` of the frames, so sparks and particles that
+ * flash up for a frame or two (and fly far away from the weapon) do not shrink the weapon on screen.
+ */
+export function unionFrames(alpha, w, h, frames, minShare = 0.5) {
   if (frames === 1) return { alpha, w, h, frames: 1 };
-  const fh = Math.floor(h / frames), n = w * fh, out = new Uint8Array(n);
+  const fh = Math.floor(h / frames), n = w * fh, count = new Uint16Array(n);
   for (let f = 0; f < frames; f++) {
     const base = f * n;
-    for (let i = 0; i < n; i++) if (alpha[base + i] > out[i]) out[i] = alpha[base + i];
+    for (let i = 0; i < n; i++) if (alpha[base + i] >= 16) count[i]++;
   }
+  const need = Math.max(1, Math.ceil(frames * minShare));
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = count[i] >= need ? 255 : 0;
   return { alpha: out, w, h: fh, frames: 1 };
 }
 
@@ -132,6 +140,13 @@ export function visiblePoints(g, planes) {
       const v = I[i]; // TL, TR = v+1, BR = v+2, BL = v+3
       const pt = (k) => [P[(v + k) * 3], P[(v + k) * 3 + 1], P[(v + k) * 3 + 2]];
       const full = () => { for (let k = 0; k < 4; k++) out.push(...pt(k)); };
+      {
+        // the side faces of a zero-thickness quad have no area in 3D: invisible, must not widen the bounds
+        const A = pt(0), B = pt(1), D = pt(3);
+        const e1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], e2 = [D[0] - A[0], D[1] - A[1], D[2] - A[2]];
+        const cx = e1[1] * e2[2] - e1[2] * e2[1], cy = e1[2] * e2[0] - e1[0] * e2[2], cz = e1[0] * e2[1] - e1[1] * e2[0];
+        if (cx * cx + cy * cy + cz * cz < 1e-10) continue;
+      }
       if (!pl) { full(); continue; }
       const frameH = pl.h / pl.frames;
       const tl = [UV[v * 2], UV[v * 2 + 1]], tr = [UV[(v + 1) * 2], UV[(v + 1) * 2 + 1]], bl = [UV[(v + 3) * 2], UV[(v + 3) * 2 + 1]];
@@ -391,7 +406,7 @@ async function createTextures(textures, opts) {
     const { mode, alpha } = img ? analyzeAlpha(img) : { mode: 'cutout', alpha: null };
     // animated strips are not analysed (frame contents change), static textures answer "how painted is this uv rect"
     const opacity = (uv) => (alpha && frames === 1 ? regionOpacity(alpha, img.naturalWidth, img.naturalHeight, t.uvWidth, t.uvHeight, uv) : 1);
-    const plane = alpha ? unionFrames(alpha, img.naturalWidth, img.naturalHeight, frames) : null;
+    const plane = alpha ? unionFrames(alpha, img.naturalWidth, img.naturalHeight, frames, opts.effectShare) : null;
     return { texture, frames, flipbook, alpha: mode, opacity, plane };
   }));
 }
@@ -437,6 +452,8 @@ function readSource(source) {
  * @param {number}  [options.size=1]       largest dimension of the final model, in scene units
  * @param {string|null} [options.display]  'gui' | 'fixed' | 'ground' | ... apply the model's Minecraft display pose.
  *                                         Default: 'gui' for Java Block models, none for Bedrock. null = raw geometry.
+ * @param {number}  [options.effectShare=0.5]  an animated pixel only counts for centering/framing if it is visible in at
+ *                                         at least this share of the frames (0 = every flash counts, 1 = only permanent pixels)
  * @param {number}  [options.fps]          force flipbook speed (default: mcmeta-like, frame_time ticks at 20 tps)
  * @param {boolean} [options.unlit=false]  MeshBasicMaterial everywhere (no lights needed)
  * @param {boolean} [options.doubleSided]  draw all faces double-sided. Default: true for Bedrock/entity (armor) models,
@@ -445,7 +462,7 @@ function readSource(source) {
  * @param {(tex)=>string} [options.textureResolver]  url for textures that are not embedded
  */
 export async function loadBBModel(source, options = {}) {
-  const opts = { size: 1, unlit: false, includeHidden: false, fps: null, textureResolver: null, ...options };
+  const opts = { size: 1, unlit: false, includeHidden: false, fps: null, textureResolver: null, effectShare: 0.5, ...options };
   const json = await readSource(source);
   const texSet = await createTextures(parseTextureInfo(json), opts);
   const parsed = parseBBModel(json, { includeHidden: opts.includeHidden, faceOpacity: (ti, uv) => texSet[ti].opacity(uv) });
