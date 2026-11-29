@@ -80,6 +80,88 @@ export function regionOpacity(alpha, imgW, imgH, uvW, uvH, uv) {
 /** face side mode ('auto' | 'front' | 'double') + the model-wide default -> draw double-sided? */
 export const isDoubleSided = (side, forceDouble) => side === 'double' || (side === 'auto' && !!forceDouble);
 
+/**
+ * Pixel rectangle [x0, y0, x1, y1] (x1/y1 exclusive) that contains every pixel with alpha >= 16 inside the
+ * pixel rectangle px = [x0, y0, x1, y1] of ONE frame, looking at ALL frames of an animated strip.
+ * null = nothing visible, undefined = degenerate rectangle (caller keeps the whole face).
+ */
+export function visibleBounds(alpha, imgW, imgH, frames, px) {
+  const frameH = Math.floor(imgH / frames);
+  const x0 = Math.max(0, Math.floor(px[0])), x1 = Math.min(imgW, Math.ceil(px[2]));
+  const y0 = Math.max(0, Math.floor(px[1])), y1 = Math.min(frameH, Math.ceil(px[3]));
+  if (x1 <= x0 || y1 <= y0) return undefined;
+  let minX = Infinity, maxX = -1, minY = Infinity, maxY = -1;
+  for (let f = 0; f < frames; f++) {
+    for (let y = y0; y < y1; y++) {
+      const row = (f * frameH + y) * imgW;
+      for (let x = x0; x < x1; x++) {
+        if (alpha[row + x] >= 16) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+  }
+  return maxX < 0 ? null : [minX, minY, maxX + 1, maxY + 1];
+}
+
+/** Merges all frames of an animated strip into ONE frame-sized mask (max alpha), so per-face scans stay cheap. */
+export function unionFrames(alpha, w, h, frames) {
+  if (frames === 1) return { alpha, w, h, frames: 1 };
+  const fh = Math.floor(h / frames), n = w * fh, out = new Uint8Array(n);
+  for (let f = 0; f < frames; f++) {
+    const base = f * n;
+    for (let i = 0; i < n; i++) if (alpha[base + i] > out[i]) out[i] = alpha[base + i];
+  }
+  return { alpha: out, w, h: fh, frames: 1 };
+}
+
+/**
+ * Cube-local points that cover only the VISIBLE part of every face (used to centre / frame the model).
+ * A big overlay plane whose painted pixels sit in a small area (flame / glow layers) must not make the
+ * model look small. planes[textureIndex] = { alpha, w, h, frames } or null (unknown -> whole face).
+ */
+export function visiblePoints(g, planes) {
+  const out = [];
+  const P = g.positions, UV = g.uvs, I = g.indices;
+  for (const grp of g.groups) {
+    const pl = planes[grp.textureIndex];
+    for (let i = grp.start; i < grp.start + grp.count; i += 6) {
+      const v = I[i]; // TL, TR = v+1, BR = v+2, BL = v+3
+      const pt = (k) => [P[(v + k) * 3], P[(v + k) * 3 + 1], P[(v + k) * 3 + 2]];
+      const full = () => { for (let k = 0; k < 4; k++) out.push(...pt(k)); };
+      if (!pl) { full(); continue; }
+      const frameH = pl.h / pl.frames;
+      const tl = [UV[v * 2], UV[v * 2 + 1]], tr = [UV[(v + 1) * 2], UV[(v + 1) * 2 + 1]], bl = [UV[(v + 3) * 2], UV[(v + 3) * 2 + 1]];
+      const us = [tl[0], tr[0], bl[0], UV[(v + 2) * 2]], vs = [tl[1], tr[1], bl[1], UV[(v + 2) * 2 + 1]];
+      const rect = visibleBounds(pl.alpha, pl.w, pl.h, pl.frames, [
+        Math.min(...us) * pl.w, (1 - Math.max(...vs)) * frameH, Math.max(...us) * pl.w, (1 - Math.min(...vs)) * frameH,
+      ]);
+      if (rect === null) continue; // fully transparent face: invisible
+      const a = [tr[0] - tl[0], tr[1] - tl[1]], b = [bl[0] - tl[0], bl[1] - tl[1]];
+      const det = a[0] * b[1] - a[1] * b[0];
+      if (rect === undefined || Math.abs(det) < 1e-12) { full(); continue; }
+      // visible rectangle (uv space) -> (s,t) on the face -> cube-local points
+      let s0 = 1, s1 = 0, t0 = 1, t1 = 0;
+      for (const [px, py] of [[rect[0], rect[1]], [rect[2], rect[1]], [rect[0], rect[3]], [rect[2], rect[3]]]) {
+        const d = [px / pl.w - tl[0], 1 - py / frameH - tl[1]];
+        const s = Math.min(1, Math.max(0, (d[0] * b[1] - d[1] * b[0]) / det));
+        const t = Math.min(1, Math.max(0, (a[0] * d[1] - a[1] * d[0]) / det));
+        s0 = Math.min(s0, s); s1 = Math.max(s1, s); t0 = Math.min(t0, t); t1 = Math.max(t1, t);
+      }
+      const PTL = pt(0), PTR = pt(1), PBL = pt(3);
+      for (const [s, t] of [[s0, t0], [s1, t0], [s0, t1], [s1, t1]]) {
+        out.push(PTL[0] + s * (PTR[0] - PTL[0]) + t * (PBL[0] - PTL[0]),
+                 PTL[1] + s * (PTR[1] - PTL[1]) + t * (PBL[1] - PTL[1]),
+                 PTL[2] + s * (PTR[2] - PTL[2]) + t * (PBL[2] - PTL[2]));
+      }
+    }
+  }
+  return out;
+}
+
 const OPPOSITE = [['north', 'south', 2], ['east', 'west', 0], ['up', 'down', 1]]; // [face, opposite face, axis]
 
 /**
@@ -309,7 +391,8 @@ async function createTextures(textures, opts) {
     const { mode, alpha } = img ? analyzeAlpha(img) : { mode: 'cutout', alpha: null };
     // animated strips are not analysed (frame contents change), static textures answer "how painted is this uv rect"
     const opacity = (uv) => (alpha && frames === 1 ? regionOpacity(alpha, img.naturalWidth, img.naturalHeight, t.uvWidth, t.uvHeight, uv) : 1);
-    return { texture, frames, flipbook, alpha: mode, opacity };
+    const plane = alpha ? unionFrames(alpha, img.naturalWidth, img.naturalHeight, frames) : null;
+    return { texture, frames, flipbook, alpha: mode, opacity, plane };
   }));
 }
 
@@ -370,6 +453,7 @@ export async function loadBBModel(source, options = {}) {
   // Minecraft renders armor/entity models without back-face culling (you see the inside of a helmet); Java blocks/items are culled
   const forceDouble = opts.doubleSided ?? /bedrock|entity/.test(parsed.format);
   const disposables = [];
+  const planes = texSet.map((t) => t.plane);
   const materialCache = new Map();
   const getMaterial = (ti, emission, flat, double) => {
     const key = `${ti}|${emission}|${flat}|${double}`;
@@ -402,6 +486,7 @@ export async function loadBBModel(source, options = {}) {
       g.groups.forEach((grp, i) => geometry.addGroup(grp.start, grp.count, i));
       disposables.push(geometry);
       obj = new THREE.Mesh(geometry, g.groups.map((grp) => getMaterial(grp.textureIndex, node.emission, node.flat, isDoubleSided(grp.side, forceDouble))));
+      obj.userData.points = visiblePoints(g, planes); // only used to centre / frame the model
     } else {
       obj = new THREE.Group();
       for (const child of node.children) obj.add(build(child));
@@ -435,13 +520,24 @@ export async function loadBBModel(source, options = {}) {
   mount.add(build(parsed.tree));
 
   // auto center + scale (bounding box of the real geometry, after every transform)
+  // The box covers only what is really painted (transparent parts of overlay planes are ignored), so a big
+  // flame / glow plane around a small weapon does not shrink it.
   object.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(fit, true);
+  const box = new THREE.Box3(), pv = new THREE.Vector3();
+  object.traverse((m) => {
+    const pts = m.userData.points;
+    if (!pts) return;
+    for (let i = 0; i < pts.length; i += 3) box.expandByPoint(pv.set(pts[i], pts[i + 1], pts[i + 2]).applyMatrix4(m.matrixWorld));
+  });
+  if (box.isEmpty()) box.setFromObject(fit, true);
+  let tightBox = null;
   if (!box.isEmpty()) {
     const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
     const scale = opts.size / (Math.max(size.x, size.y, size.z) || 1);
     fit.scale.setScalar(scale);
-    fit.position.copy(box.getCenter(new THREE.Vector3())).multiplyScalar(-scale);
+    fit.position.copy(center).multiplyScalar(-scale);
+    tightBox = new THREE.Box3(box.min.clone().sub(center).multiplyScalar(scale), box.max.clone().sub(center).multiplyScalar(scale));
   } else parsed.warnings.push('model has no visible geometry');
 
   const flipbooks = texSet.map((t) => t.flipbook).filter(Boolean);
@@ -451,6 +547,7 @@ export async function loadBBModel(source, options = {}) {
     name: parsed.name, format: parsed.format, warnings: parsed.warnings,
     textures: parsed.textures.map((t, i) => ({ name: t.name, frames: texSet[i].frames, alpha: texSet[i].alpha })),
   }, flipbooks, disposables);
+  model.tightBox = tightBox; // visible extent in model.object space, used by frameModel()
   // Bedrock/entity models face north (-Z); Java items are viewed from +Z (south), like the inventory icon
   model.viewDirection = new THREE.Vector3(...(/bedrock|entity/.test(parsed.format) ? [0.5, 0.25, -1] : [0.35, 0.25, 1])).normalize();
   return model;
@@ -458,7 +555,9 @@ export async function loadBBModel(source, options = {}) {
 
 /** Puts the camera on the model's good side at the right distance and aims the controls at it. */
 export function frameModel(camera, controls, model, { margin = 1.15, direction } = {}) {
-  const sphere = new THREE.Box3().setFromObject(model.object, true).getBoundingSphere(new THREE.Sphere());
+  model.object.updateMatrixWorld(true);
+  const box = model.tightBox ? model.tightBox.clone().applyMatrix4(model.object.matrixWorld) : new THREE.Box3().setFromObject(model.object, true);
+  const sphere = box.getBoundingSphere(new THREE.Sphere());
   const vFov = camera.fov * DEG;
   const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
   const distance = (sphere.radius * margin) / Math.sin(Math.min(vFov, hFov) / 2);
