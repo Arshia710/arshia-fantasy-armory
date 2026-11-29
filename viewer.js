@@ -53,6 +53,10 @@ function candidates(source) {
 //   "gui" = like the in-game inventory icon (uses the model's own "display.gui" values)
 const BB_DISPLAY = null;
 
+// How tightly 3D models fill the preview window. 1.0 = touching the edges, bigger = more empty space around.
+// (the camera distance is multiplied by this; try 1.0 - 1.2)
+const FRAME_MARGIN = 1.06;
+
 async function loadAny(url) {
   if (/\.bbmodel$/i.test(url)) return { bb: await loadBBModel(url, { size: 1.4, display: BB_DISPLAY }) };
   return { gltf: await new GLTFLoader().loadAsync(url) };
@@ -123,7 +127,7 @@ export async function openViewer(container, source, fallbackImg) {
       bbModel = loaded.bb;
       addDefaultLights(scene);
       scene.add(bbModel.object);
-      frameModel(camera, controls, bbModel); // already centered + scaled by the loader
+      frameModel(camera, controls, bbModel, { margin: FRAME_MARGIN }); // already centered + scaled by the loader
     } else {
       // legacy glTF path
       scene.add(new THREE.AmbientLight(0xffffff, 0.85));

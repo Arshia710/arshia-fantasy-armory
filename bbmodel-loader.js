@@ -553,20 +553,54 @@ export async function loadBBModel(source, options = {}) {
   return model;
 }
 
+/**
+ * Camera distance that makes a model (half sizes `half` = [x, y, z], centered) fill the view when it is seen
+ * from direction `dir` (unit vector from the model to the camera). The model may spin around the Y axis,
+ * so the box corners are checked at every spin angle with the exact perspective formula, which gives the
+ * tightest distance that never clips. Bounding spheres would waste a lot of space on diagonal weapons.
+ */
+export function fitDistance(half, dir, vFovDeg, aspect, margin = 1.06) {
+  const tanV = Math.tan((vFovDeg * DEG) / 2), tanH = tanV * aspect;
+  // camera basis: forward = -dir, right = forward x (0,1,0), up2 = right x forward
+  const rl = Math.hypot(dir[0], dir[2]) || 1;
+  const R = [dir[2] / rl, 0, -dir[0] / rl];
+  const U = [R[2] * dir[1], -R[2] * dir[0] + R[0] * dir[2], -R[0] * dir[1]];
+  let need = 0;
+  for (let a = 0; a < 360; a += 10) {
+    const ca = Math.cos(a * DEG), sa = Math.sin(a * DEG);
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) {
+      const x0 = sx * half[0], y = sy * half[1], z0 = sz * half[2];
+      const x = x0 * ca + z0 * sa, z = -x0 * sa + z0 * ca;  // spun around Y
+      const u = x * R[0] + z * R[2];
+      const v = x * U[0] + y * U[1] + z * U[2];
+      const w = x * dir[0] + y * dir[1] + z * dir[2];        // towards the camera
+      need = Math.max(need, w + Math.abs(u) / tanH, w + Math.abs(v) / tanV);
+    }
+  }
+  return need * margin;
+}
+
 /** Puts the camera on the model's good side at the right distance and aims the controls at it. */
-export function frameModel(camera, controls, model, { margin = 1.15, direction } = {}) {
+export function frameModel(camera, controls, model, { margin = 1.06, direction } = {}) {
   model.object.updateMatrixWorld(true);
-  const box = model.tightBox ? model.tightBox.clone().applyMatrix4(model.object.matrixWorld) : new THREE.Box3().setFromObject(model.object, true);
-  const sphere = box.getBoundingSphere(new THREE.Sphere());
-  const vFov = camera.fov * DEG;
-  const hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
-  const distance = (sphere.radius * margin) / Math.sin(Math.min(vFov, hFov) / 2);
   const dir = (direction ?? model.viewDirection).clone().normalize();
-  camera.position.copy(sphere.center).addScaledVector(dir, distance);
+  let center, distance;
+  if (model.tightBox) {
+    const k = model.object.getWorldScale(new THREE.Vector3()).x;
+    center = model.tightBox.getCenter(new THREE.Vector3()).applyMatrix4(model.object.matrixWorld);
+    const half = model.tightBox.getSize(new THREE.Vector3()).multiplyScalar(0.5 * k).toArray();
+    distance = fitDistance(half, dir.toArray(), camera.fov, camera.aspect, margin);
+  } else {
+    const sphere = new THREE.Box3().setFromObject(model.object, true).getBoundingSphere(new THREE.Sphere());
+    center = sphere.center;
+    const vFov = camera.fov * DEG, hFov = 2 * Math.atan(Math.tan(vFov / 2) * camera.aspect);
+    distance = (sphere.radius * 1.15) / Math.sin(Math.min(vFov, hFov) / 2);
+  }
+  camera.position.copy(center).addScaledVector(dir, distance);
   camera.near = distance / 100;
   camera.far = distance * 100;
   camera.updateProjectionMatrix();
-  controls.target.copy(sphere.center);
+  controls.target.copy(center);
   controls.update();
 }
 
