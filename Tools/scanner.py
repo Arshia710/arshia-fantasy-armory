@@ -1,29 +1,63 @@
 """
-Arshia Fantasy Armory — Scanner
-1) Scan resource pack items/*.json for custom names + models
-2) categories_master.txt → type / works_on / rarity / source
-3) Asset paths (thumbs + models) derived from model JSON path:
-   - basename = JSON file name
-   - subfolders from model path after namespace, skipping bare "item"
-   Examples:
-     minecraft:item/weapons/majestica/abominablegreatsaber
-       → thumbs/weapons/majestica/abominablegreatsaber.png
-       → models/weapons/majestica/abominablegreatsaber.glb
-     fantasy_armor:item/crucible_knight_chestplate
-       → thumbs/fantasy_armor/crucible_knight_chestplate.png
-     minecraft:item/mjolnir
-       → thumbs/mjolnir.png   (no empty "item" folder)
+Arshia Fantasy Armory - Scanner
+
+Put this file in  <website>/tools/scanner.py  (the website folder is the one that contains tools/, data/,
+models/, thumbs/, index.html ...) and run it from the website folder:
+
+    python tools/scanner.py                       finds the resource pack by itself (see find_assets_path)
+    python tools/scanner.py --pack "D:/.../Source/ResourcePack"
+    python tools/scanner.py --no-paths            do not run build_paths.py afterwards
+
+What it does
+1) scans the resource pack  assets/*/items/*.json  for custom names + models
+2) data/categories_master.txt  ->  type / works_on / rarity / source
+3) writes data/database.json (and an identical data/items.json), then runs build_paths.py (data/paths.json)
+
+Names (so files can be found by NAME, in any folder):
+   - every item has its own thumbnail / model name: the JSON file name of its in-game model, e.g.
+       minecraft:item/weapons/majestica/abominableblade -> abominableblade.png / abominableblade.bbmodel
+   - if two different items would get the same name (e.g. majestica "mjolnir" and the other "mjolnir"),
+     the item whose id is NOT that name gets its id instead (cit_mjolnir) - they never share a file
+   - armor sets always have 5 entries: <set>_full_set  <set>_helmet  <set>_chestplate  <set>_leggings  <set>_boots
+     (the Full Set has its own thumbnail / model named <set>_full_set, it is not the chestplate any more)
 """
 
-import os
+import argparse
 import json
+import os
 import re
-from collections import defaultdict
+import subprocess
+import sys
+from collections import Counter, defaultdict
 
-PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-ASSETS_PATH = os.path.join(PROJECT_ROOT, "Source", "ResourcePack", "assets")
-CATEGORIES_FILE = os.path.join(PROJECT_ROOT, "Website", "data", "categories_master.txt")
-OUTPUT_FILE = os.path.join(PROJECT_ROOT, "Website", "data", "items.json")
+# <website>/tools/scanner.py  ->  WEBSITE_ROOT = <website>
+WEBSITE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA_DIR = os.path.join(WEBSITE_ROOT, "data")
+CATEGORIES_FILE = os.path.join(DATA_DIR, "categories_master.txt")
+OUTPUT_FILES = [os.path.join(DATA_DIR, "database.json"), os.path.join(DATA_DIR, "items.json")]
+
+
+def find_assets_path(explicit=None):
+    """-> (assets folder or None, list of tried folders). The pack may be given as the pack root or as its assets folder."""
+    tried = []
+    candidates = []
+    if explicit:
+        candidates.append(explicit)
+    if os.environ.get("FANTASY_PACK"):
+        candidates.append(os.environ["FANTASY_PACK"])
+    parent = os.path.dirname(WEBSITE_ROOT)
+    for base in (parent, WEBSITE_ROOT):
+        for sub in (("Source", "ResourcePack"), ("ResourcePack",), ("resourcepack",), ("Source", "resourcepack"), ("pack",)):
+            candidates.append(os.path.join(base, *sub))
+    for c in candidates:
+        c = os.path.abspath(c)
+        tried.append(c)
+        if os.path.basename(c).lower() == "assets" and os.path.isdir(c):
+            return c, tried
+        if os.path.isdir(os.path.join(c, "assets")):
+            return os.path.join(c, "assets"), tried
+    return None, tried
+
 
 PACK_FROM_MODEL = {
     "majestica": "majestica",
@@ -85,6 +119,17 @@ def asset_names(model: str) -> dict:
         thumb = f"thumbs/{base}.png"
         gltf = f"models/{base}.glb"
     return {"thumbnail": thumb, "gltf": gltf}
+
+
+def with_last_segment(model: str, new_base: str) -> str:
+    """minecraft:item/foo/bar_chestplate + 'bar_full_set'  ->  minecraft:item/foo/bar_full_set"""
+    if not model:
+        return ""
+    head, sep, _last = model.rpartition("/")
+    if not sep:  # "ns:name" without a folder
+        ns, colon, _name = model.partition(":")
+        return f"{ns}{colon}{new_base}" if colon else new_base
+    return f"{head}/{new_base}"
 
 
 def pick_model_for_piece(models, piece: str) -> str:
@@ -198,14 +243,17 @@ def expand_armor_sets(items: list) -> list:
             continue
         models = item.get("models") or []
         chest = pick_model_for_piece(models, "chestplate") or item.get("model") or ""
-        assets = asset_names(chest)
+        full_id = make_id(item["name"]) + "_full_set"
+        # the Full Set is its own entry: its model / thumbnail are named <set>_full_set (not the chestplate)
+        full_model = with_last_segment(chest, full_id)
+        assets = asset_names(full_model)
         full = dict(item)
-        full["id"] = make_id(item["name"]) + "_full_set"
+        full["id"] = full_id
         full["type"] = "Full Set"
         full["works_on"] = ["helmet", "chestplate", "leggings", "boots"]
         full["pieces"] = list(full["works_on"])
         full["group"] = "armor"
-        full["model"] = chest
+        full["model"] = full_model
         full["copy_name"] = item["name"]
         full["thumbnail"] = assets["thumbnail"]
         full["gltf"] = assets["gltf"]
@@ -229,12 +277,38 @@ def expand_armor_sets(items: list) -> list:
     return out
 
 
-def scan_files():
-    bucket = defaultdict(lambda: {"models": set(), "works_on_raw": set()})
-    if not os.path.isdir(ASSETS_PATH):
-        print("WARNING: assets path missing:", ASSETS_PATH)
+def unique_asset_names(items):
+    """
+    A thumbnail / model NAME must belong to exactly one item. If two different items end up with the same
+    name (majestica "mjolnir" and cit_mjolnir both come from a model called "mjolnir"), the item whose id is
+    not that name gets its own id as the name (cit_mjolnir.png / cit_mjolnir.bbmodel).
+    """
+    def base_of(path):
+        return (path or "").rsplit("/", 1)[-1].rsplit(".", 1)[0]
 
-    for root, _dirs, files in os.walk(ASSETS_PATH):
+    owners = defaultdict(list)
+    for it in items:
+        if it.get("type") != "Full Set":  # full sets are named <id> already
+            owners[base_of(it.get("thumbnail"))].append(it)
+    renamed = []
+    for base, group in owners.items():
+        if not base or len(group) < 2:
+            continue
+        for it in group:
+            if it["id"] == base:
+                continue  # the item whose id IS the name keeps it
+            for key, ext in (("thumbnail", ".png"), ("gltf", ".glb")):
+                p = it.get(key)
+                if p:
+                    head = p.rsplit("/", 1)[0] + "/" if "/" in p else ""
+                    it[key] = f"{head}{it['id']}{ext}"
+            renamed.append((it["id"], base))
+    return renamed
+
+
+def scan_files(assets_path):
+    bucket = defaultdict(lambda: {"models": set(), "works_on_raw": set()})
+    for root, _dirs, files in os.walk(assets_path):
         for fn in files:
             if not fn.endswith(".json"):
                 continue
@@ -303,6 +377,8 @@ def scan_files():
         results.append(item)
 
     results = expand_armor_sets(results)
+    for item_id, base in unique_asset_names(results):
+        print(f"Name shared with another item: '{base}' -> {item_id} now uses '{item_id}' for its thumbnail/model")
 
     if unmatched:
         print("Not in categories_master (defaults used):", len(unmatched))
@@ -314,19 +390,48 @@ def scan_files():
 
 
 def save(items):
-    os.makedirs(os.path.dirname(OUTPUT_FILE), exist_ok=True)
-    with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
-        json.dump(items, f, indent=4, ensure_ascii=False)
-    print("Created:", OUTPUT_FILE)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    for path in OUTPUT_FILES:
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(items, f, indent=4, ensure_ascii=False)
+        os.replace(tmp, path)  # never leaves a half-written file behind
+        print("Created:", os.path.relpath(path, WEBSITE_ROOT))
     print("Total:", len(items))
 
 
-if __name__ == "__main__":
+def main():
+    ap = argparse.ArgumentParser(description="Scan the resource pack and write data/database.json")
+    ap.add_argument("--pack", help="resource pack folder (the one containing assets/) or its assets folder")
+    ap.add_argument("--no-paths", action="store_true", help="do not run build_paths.py afterwards")
+    args = ap.parse_args()
+
+    assets, tried = find_assets_path(args.pack)
+    if not assets:
+        print("ERROR: resource pack not found. Folders tried:")
+        for t in tried:
+            print("  -", t)
+        print('Run again with:  python tools/scanner.py --pack "path/to/ResourcePack"')
+        print("(database.json was NOT touched)")
+        return 1
+    print("Resource pack:", assets)
     print("Scanning...")
-    items = scan_files()
+    items = scan_files(assets)
+    if not items:
+        print("ERROR: no items found in", assets, "- database.json was NOT touched")
+        return 1
     save(items)
-    from collections import Counter
     print("By type:", dict(Counter(i["type"] for i in items).most_common(15)))
-    for i in items[:5]:
-        print(" ", i["name"], "→", i.get("thumbnail"))
     print("Done.")
+
+    if not args.no_paths:
+        bp = os.path.join(WEBSITE_ROOT, "build_paths.py")
+        if os.path.isfile(bp):
+            print("\n--- build_paths.py ---")
+            return subprocess.call([sys.executable, bp], cwd=WEBSITE_ROOT)
+        print("(build_paths.py not found next to index.html - skipped)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
