@@ -147,6 +147,7 @@ export async function startHero3D({ stage, label, items, urlOf, display = null, 
     scene.add(entry.model.object);
     fit();
     label.textContent = entry.item.name;
+    label.classList.remove("swap"); void label.offsetWidth; label.classList.add("swap"); // little fade-in of the name
     if (onPick) stage.setAttribute("aria-label", "Open " + entry.item.name);
     if (!raf) draw(); // still frame (also used for reduced motion)
     canvas.style.opacity = "1";

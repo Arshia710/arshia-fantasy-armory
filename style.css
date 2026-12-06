@@ -691,3 +691,147 @@ body {
 .hero-stage.has-3d .hero-label { z-index: 1; text-shadow: 0 1px 6px #000; }
 @media (max-width: 1000px) { .hero-stage.has-3d { min-height: 240px; } }
 @media (prefers-reduced-motion: reduce) { .hero-stage .hero-canvas { transition: none; } }
+
+
+/* ===== v11 motion: load, scroll, hover, modal, copy ===== */
+/* everything animates transform / opacity only (cheap on phones); reduced-motion turns it all off at the end */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); }
+
+@keyframes rise       { from { opacity: 0; transform: translateY(18px); } }
+@keyframes drop-in    { from { opacity: 0; transform: translateY(-14px); } }
+@keyframes fade-scale { from { opacity: 0; transform: scale(.94); } }
+@keyframes card-in    { from { opacity: 0; transform: translateY(20px) scale(.97); } }
+@keyframes pop        { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes shimmer    { to { background-position: -220% 0; } }
+@keyframes img-in     { from { opacity: 0; transform: scale(.96); } }
+@keyframes chip-in    { from { opacity: 0; transform: translateY(8px) scale(.94); } }
+@keyframes tick       { from { opacity: 0; transform: translateY(5px); } }
+@keyframes toast-in   { from { opacity: 0; transform: translateX(-8px) scale(.96); } }
+@keyframes label-in   { from { opacity: 0; transform: translateY(6px); } }
+
+/* --- page load --- */
+.site-header { animation: drop-in .6s var(--ease-out) backwards; transition: box-shadow .3s; }
+.site-header.is-scrolled { box-shadow: 0 10px 28px -14px rgba(0, 0, 0, .85); }
+.brand-icon { transition: transform .4s var(--ease-out), border-color .3s; }
+.brand:hover .brand-icon { transform: rotate(-12deg) scale(1.08); border-color: var(--accent); }
+.hero-text h2 { animation: rise .7s var(--ease-out) .08s backwards; }
+.hero-text p  { animation: rise .7s var(--ease-out) .20s backwards; }
+.hero-stage   { animation: fade-scale .9s var(--ease-out) .14s backwards; }
+.hero-label.swap { animation: label-in .5s var(--ease-out); }
+.group-bar, .type-bar-wrap, .rarity-bar-wrap, .source-row { animation: rise .6s var(--ease-out) .3s backwards; }
+.site-footer { animation: rise .6s var(--ease-out) .5s backwards; }
+
+/* --- filters --- */
+.group-btn, .type-bar .chip { transition: background .2s, border-color .2s, color .2s, transform .12s; }
+.group-btn:hover { border-color: var(--muted); }
+.group-btn:active, .type-bar .chip:active { transform: scale(.95); }
+.type-bar .chip { animation: chip-in .4s var(--ease-out) backwards; }
+.type-bar .chip:nth-child(2) { animation-delay: 56ms; }
+.type-bar .chip:nth-child(3) { animation-delay: 84ms; }
+.type-bar .chip:nth-child(4) { animation-delay: 112ms; }
+.type-bar .chip:nth-child(5) { animation-delay: 140ms; }
+.type-bar .chip:nth-child(6) { animation-delay: 168ms; }
+.type-bar .chip:nth-child(7) { animation-delay: 196ms; }
+.type-bar .chip:nth-child(8) { animation-delay: 224ms; }
+.type-bar .chip:nth-child(9) { animation-delay: 252ms; }
+.type-bar .chip:nth-child(10) { animation-delay: 280ms; }
+.type-bar .chip:nth-child(11) { animation-delay: 308ms; }
+.type-bar .chip:nth-child(12) { animation-delay: 336ms; }
+.type-bar .chip:nth-child(13) { animation-delay: 364ms; }
+.type-bar .chip:nth-child(14) { animation-delay: 392ms; }
+.type-bar .chip:nth-child(15) { animation-delay: 420ms; }
+#search { transition: border-color .2s, box-shadow .25s, background .2s; }
+#search:focus { box-shadow: 0 0 0 5px rgba(232, 185, 35, .12); background: #151a24; }
+#result-count.tick { animation: tick .35s var(--ease-out); }
+.empty:not(.hidden) { animation: rise .45s var(--ease-out); }
+
+/* --- cards: reveal on scroll (script.js adds .in), hover lift, rarity glow, mouse light --- */
+.js-reveal .card:not(.in) { opacity: 0; }
+.js-reveal .card.in { animation: card-in .55s var(--ease-out) var(--d, 0ms) backwards; }
+.card {
+  position: relative; overflow: hidden;
+  --glow: rgba(120, 140, 175, .35); --glow-line: #3d4a60;
+  transition: transform .3s var(--ease-out), background .2s, border-color .2s, box-shadow .3s;
+}
+.card[data-rarity="legendary"], .card[data-rarity="unique"]  { --glow: rgba(232, 185, 35, .45); --glow-line: #8a6d14; }
+.card[data-rarity="epic"], .card[data-rarity="special"]      { --glow: rgba(176, 128, 255, .42); --glow-line: #6b4aa8; }
+.card[data-rarity="rare"]                                    { --glow: rgba(91, 141, 239, .42); --glow-line: #3a5fa8; }
+.card[data-rarity="uncommon"]                                { --glow: rgba(126, 207, 138, .35); --glow-line: #3f7a49; }
+.card:focus-visible { transform: translateY(-6px); border-color: var(--glow-line); box-shadow: 0 0 0 2px var(--accent), 0 18px 34px -18px var(--glow); }
+.card:active { transform: translateY(-2px) scale(.985); transition-duration: .1s; }
+.card::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
+  background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 30%), rgba(255, 255, 255, .08), transparent 65%);
+}
+.card[data-rarity="legendary"]::after, .card[data-rarity="unique"]::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(115deg, transparent 38%, rgba(255, 226, 140, .16) 50%, transparent 62%);
+  transform: translateX(-110%);
+}
+@media (hover: hover) {
+  .card:hover { transform: translateY(-6px); border-color: var(--glow-line); box-shadow: 0 18px 34px -18px var(--glow); }
+  .card:hover::before { opacity: 1; }
+  .card[data-rarity="legendary"]:hover::after, .card[data-rarity="unique"]:hover::after { transform: translateX(110%); transition: transform .9s var(--ease-out); }
+  .card:hover .card-thumb, .card:hover .card-icon { transform: scale(1.045); border-color: var(--glow-line) !important; }
+}
+@media (hover: none) { .card:hover { transform: none; } }
+.card-thumb, .card-icon { transition: transform .45s var(--ease-out), border-color .25s; }
+.card-thumb:not(.loaded) {
+  background-image: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .055) 50%, transparent 70%) !important;
+  background-size: 220% 100% !important;
+  animation: shimmer 1.3s linear infinite;
+}
+.card-thumb.loaded { animation: img-in .45s var(--ease-out); }
+.card-thumb.broken { opacity: .3; }
+
+/* --- modal: backdrop fades, card slides up, content staggers --- */
+.modal-backdrop { opacity: 0; transition: opacity .25s ease; }
+.modal-card { opacity: 0; transform: translateY(26px) scale(.96); transition: opacity .26s ease, transform .32s var(--ease-out); }
+.modal.is-open .modal-backdrop { opacity: 1; }
+.modal.is-open .modal-card { opacity: 1; transform: none; }
+.modal.is-open .modal-preview { animation: fade-scale .55s var(--ease-out) .06s backwards; }
+.modal.is-open .modal-info > * { animation: rise .5s var(--ease-out) backwards; }
+.modal.is-open .modal-info > :nth-child(1) { animation-delay: 0.10s; }
+.modal.is-open .modal-info > :nth-child(2) { animation-delay: 0.16s; }
+.modal.is-open .modal-info > :nth-child(3) { animation-delay: 0.22s; }
+.modal.is-open .modal-info > :nth-child(4) { animation-delay: 0.28s; }
+.modal.is-open .modal-info > :nth-child(5) { animation-delay: 0.34s; }
+.modal.is-open .modal-info > :nth-child(6) { animation-delay: 0.40s; }
+.modal.is-open .modal-info > :nth-child(7) { animation-delay: 0.46s; }
+.modal-preview img, .modal-preview.has-viewer canvas { animation: img-in .5s var(--ease-out); }
+.modal-close { transition: transform .3s var(--ease-out), color .2s; }
+.modal-close:hover { transform: rotate(90deg); color: #fff; }
+.work-icon { animation: pop .45s var(--ease-out) calc(.3s + var(--k, 0) * 45ms) backwards; }
+
+/* --- buttons / copy feedback --- */
+.btn { transition: background .2s, color .2s, border-color .2s, transform .15s, box-shadow .25s; }
+.btn:active { transform: scale(.97); }
+.btn.primary:hover { box-shadow: 0 8px 24px -10px rgba(255, 255, 255, .45); }
+.btn.is-copied, .btn.primary.is-copied, .btn.primary.is-copied:hover { background: #9ad17b; border-color: #9ad17b; color: #0b1a07; }
+.btn.is-copied { animation: pop .45s var(--ease-out); }
+.toast:not(.hidden) { animation: toast-in .35s var(--ease-out); }
+
+/* --- scroll progress bar and back-to-top button (created by script.js) --- */
+.scroll-progress {
+  position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 200; pointer-events: none;
+  transform-origin: 0 50%; transform: scaleX(var(--p, 0));
+  background: linear-gradient(90deg, var(--accent2), var(--accent));
+}
+.to-top {
+  position: fixed; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 90;
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border);
+  background: rgba(22, 26, 34, .92); color: var(--text); font-size: 1.2rem; cursor: pointer;
+  opacity: 0; transform: translateY(12px) scale(.9); pointer-events: none;
+  transition: opacity .25s, transform .3s var(--ease-out), border-color .2s, color .2s;
+}
+.to-top.show { opacity: 1; transform: none; pointer-events: auto; }
+.to-top.show:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-3px); }
+
+/* --- people who ask for less motion get none --- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .001ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important;
+    transition-duration: .001ms !important; scroll-behavior: auto !important;
+  }
+  .js-reveal .card:not(.in) { opacity: 1; }
+}
