@@ -753,25 +753,15 @@ body {
   --glow: rgba(120, 140, 175, .35); --glow-line: #3d4a60;
   transition: transform .3s var(--ease-out), background .2s, border-color .2s, box-shadow .3s;
 }
-.card[data-rarity="legendary"], .card[data-rarity="unique"]  { --glow: rgba(232, 185, 35, .45); --glow-line: #8a6d14; }
-.card[data-rarity="epic"], .card[data-rarity="special"]      { --glow: rgba(176, 128, 255, .42); --glow-line: #6b4aa8; }
-.card[data-rarity="rare"]                                    { --glow: rgba(91, 141, 239, .42); --glow-line: #3a5fa8; }
-.card[data-rarity="uncommon"]                                { --glow: rgba(126, 207, 138, .35); --glow-line: #3f7a49; }
 .card:focus-visible { transform: translateY(-6px); border-color: var(--glow-line); box-shadow: 0 0 0 2px var(--accent), 0 18px 34px -18px var(--glow); }
 .card:active { transform: translateY(-2px) scale(.985); transition-duration: .1s; }
 .card::before {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .3s;
   background: radial-gradient(240px circle at var(--mx, 50%) var(--my, 30%), rgba(255, 255, 255, .08), transparent 65%);
 }
-.card[data-rarity="legendary"]::after, .card[data-rarity="unique"]::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(115deg, transparent 38%, rgba(255, 226, 140, .16) 50%, transparent 62%);
-  transform: translateX(-110%);
-}
 @media (hover: hover) {
   .card:hover { transform: translateY(-6px); border-color: var(--glow-line); box-shadow: 0 18px 34px -18px var(--glow); }
   .card:hover::before { opacity: 1; }
-  .card[data-rarity="legendary"]:hover::after, .card[data-rarity="unique"]:hover::after { transform: translateX(110%); transition: transform .9s var(--ease-out); }
   .card:hover .card-thumb, .card:hover .card-icon { transform: scale(1.045); border-color: var(--glow-line) !important; }
 }
 @media (hover: none) { .card:hover { transform: none; } }
@@ -835,3 +825,284 @@ body {
   }
   .js-reveal .card:not(.in) { opacity: 1; }
 }
+
+/* ===== v12: rarity colors, galaxy background, glass modal, star glitter and flames ===== */
+
+/* --- purple-tinted site colors --- */
+:root {
+  --bg: #05030f; --bg2: #0d0a22;
+  --card: rgba(22, 16, 48, .74); --card-hover: rgba(36, 26, 76, .86);
+  --border: #2e2556; --muted: #9a93b8;
+}
+body { background: #04020f; }
+.site-header { background: rgba(8, 5, 22, .78); }
+
+/* --- rarity colors: --rc (main), --rc-rgb (for rgba), --rc-ink (text on a filled button), --tint (card tint) ---
+   cards, chips, badges, the modal and even <html> (the galaxy) read them from their data-rarity attribute */
+[data-rarity="all"]       { --rc: #e8b923; --rc-rgb: 232, 185, 35;  --rc-ink: #111;    --tint: .08; }
+[data-rarity="common"]    { --rc: #f4f6fb; --rc-rgb: 244, 246, 251; --rc-ink: #10131a; --tint: .06; }
+[data-rarity="uncommon"]  { --rc: #a3acbb; --rc-rgb: 163, 172, 187; --rc-ink: #0e1117; --tint: .08; }
+[data-rarity="rare"]      { --rc: #5fe08a; --rc-rgb: 95, 224, 138;  --rc-ink: #06210f; --tint: .11; }
+[data-rarity="special"]   { --rc: #5aa8ff; --rc-rgb: 90, 168, 255;  --rc-ink: #041a33; --tint: .11; }
+[data-rarity="epic"]      { --rc: #b685ff; --rc-rgb: 182, 133, 255; --rc-ink: #1d0a3d; --tint: .12; }
+[data-rarity="legendary"] { --rc: #ffd34d; --rc-rgb: 255, 211, 77;  --rc-ink: #2a1c00; --tint: .14; }
+[data-rarity="unique"]    { --rc: #ff5a36; --rc-rgb: 255, 90, 54;   --rc-ink: #2b0700; --tint: .14; }
+html[data-rarity="all"]   { --rc: #b08cff; --rc-rgb: 150, 100, 255; } /* galaxy default: violet */
+
+/* --- cards --- */
+.card[data-rarity] {
+  --glow: rgba(var(--rc-rgb), .5); --glow-line: rgba(var(--rc-rgb), .6);
+  border-color: rgba(var(--rc-rgb), .24);
+  background-image: linear-gradient(180deg, rgba(var(--rc-rgb), var(--tint, .1)), transparent 48%);
+}
+.card > *:not(.fx):not(.fav-btn) { position: relative; z-index: 1; }
+.badge[data-rarity] { color: var(--rc); border-color: rgba(var(--rc-rgb), .45); background: rgba(var(--rc-rgb), .09); }
+
+/* --- rarity filter buttons --- */
+.rarity-bar .chip[data-rarity] { color: rgba(var(--rc-rgb), .92); border-color: rgba(var(--rc-rgb), .32); }
+.rarity-bar .chip[data-rarity]:hover { border-color: var(--rc); color: var(--rc); box-shadow: 0 0 16px -4px rgba(var(--rc-rgb), .65); }
+.rarity-bar .chip[data-rarity].active {
+  background: linear-gradient(135deg, var(--rc), rgba(var(--rc-rgb), .72));
+  border-color: var(--rc); color: var(--rc-ink); box-shadow: 0 0 20px -4px rgba(var(--rc-rgb), .85);
+}
+.rarity-bar .chip[data-rarity="legendary"].active {
+  background-image: linear-gradient(110deg, #ffb703, #fff3b0 35%, #ffd34d 55%, #ffb703);
+  background-size: 260% 100%; animation: gold-shine 3.2s linear infinite;
+}
+.rarity-bar .chip[data-rarity="unique"].active {
+  background-image: linear-gradient(90deg, #ff3b1f, #ffa21f 45%, #ff3b1f); background-size: 220% 100%;
+  animation: gold-shine 1.8s linear infinite; color: #fff;
+}
+@keyframes gold-shine { to { background-position: -260% 0; } }
+
+/* --- favorites: heart on every card + toggle next to the group buttons --- */
+.fav-btn {
+  position: absolute; top: 10px; right: 10px; z-index: 3; width: 34px; height: 34px; border-radius: 50%;
+  display: grid; place-items: center; padding: 0; line-height: 1; font-size: 1.05rem; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, .14); background: rgba(10, 6, 28, .6); color: #b7b0d4;
+  transition: color .2s, border-color .2s, background .2s, transform .15s;
+}
+.fav-btn:hover { color: #ff7aa8; border-color: #ff7aa8; }
+.fav-btn:active { transform: scale(.9); }
+.fav-btn[aria-pressed="true"] { color: #ff4d8d; border-color: #ff4d8d; background: rgba(255, 77, 141, .16); }
+.fav-btn.pop, .btn.icon.pop { animation: pop .45s var(--ease-out); }
+.fav-toggle {
+  margin-left: auto; border: 1px solid var(--border); background: var(--card); color: var(--text);
+  padding: 8px 16px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: .9rem;
+  transition: background .2s, border-color .2s, color .2s, transform .12s;
+}
+.fav-toggle .n { opacity: .7; margin-left: 2px; font-variant-numeric: tabular-nums; }
+.fav-toggle:hover { border-color: #ff7aa8; color: #ff9bbd; }
+.fav-toggle:active { transform: scale(.95); }
+.fav-toggle[aria-pressed="true"] { background: #ff4d8d; border-color: #ff4d8d; color: #fff; }
+
+/* --- legendary card: gold glow, star glitter, sweeping shine --- */
+.fx { position: absolute; inset: 0; pointer-events: none; z-index: 0; overflow: hidden; border-radius: inherit; }
+.fx *, .fx-layer * { animation-play-state: paused; }
+.card.vis .fx *, .modal.is-open .fx-layer * { animation-play-state: running; }
+.fx-star {
+  position: absolute; left: var(--x); top: var(--y); width: var(--s, 10px); height: var(--s, 10px);
+  background: radial-gradient(circle, #fff 0 22%, rgba(255, 228, 140, .95) 38%, rgba(255, 200, 60, 0) 72%);
+  clip-path: polygon(50% 0, 61% 39%, 100% 50%, 61% 61%, 50% 100%, 39% 61%, 0 50%, 39% 39%);
+  opacity: 0; animation: twinkle 2.6s ease-in-out var(--d, 0s) infinite;
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 0; transform: scale(.2) rotate(0deg); }
+  50%      { opacity: 1; transform: scale(1) rotate(50deg); }
+}
+.card[data-rarity="legendary"] { border-color: rgba(255, 211, 77, .55); }
+.card[data-rarity="legendary"].vis { animation: gold-pulse 3.4s ease-in-out infinite; }
+@keyframes gold-pulse { 50% { box-shadow: 0 0 26px -6px rgba(255, 211, 77, .55); } }
+.card[data-rarity="legendary"]::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 232, 150, .2) 50%, transparent 60%);
+  transform: translateX(-120%);
+}
+.card[data-rarity="legendary"].vis::after { animation: sweep 4.8s ease-in-out 1s infinite; }
+@keyframes sweep { 0% { transform: translateX(-120%); } 38%, 100% { transform: translateX(120%); } }
+
+/* --- unique card: fiery red, flames along the bottom, rising embers --- */
+.card[data-rarity="unique"] { border-color: rgba(255, 90, 54, .6); }
+.card[data-rarity="unique"].vis { animation: fire-pulse 1.5s ease-in-out infinite alternate; }
+@keyframes fire-pulse { from { box-shadow: 0 0 14px -6px rgba(255, 90, 54, .55); } to { box-shadow: 0 0 30px -6px rgba(255, 150, 40, .7); } }
+.fx-fire { -webkit-mask-image: linear-gradient(to top, #000 45%, transparent 100%); mask-image: linear-gradient(to top, #000 45%, transparent 100%); }
+.fx-flame {
+  position: absolute; bottom: -12px; left: var(--x); width: var(--w); height: var(--h); transform-origin: 50% 100%;
+  border-radius: 50% 50% 40% 40% / 72% 72% 28% 28%;
+  background: radial-gradient(ellipse at 50% 88%, #fff3b0 0 14%, #ffb02e 32%, #ff4d1a 62%, rgba(255, 40, 0, 0) 80%);
+  opacity: .88; animation: flame var(--t, .7s) ease-in-out var(--d, 0s) infinite alternate;
+}
+@keyframes flame {
+  0%   { transform: scale(.9, .78) skewX(-7deg); }
+  50%  { transform: scale(1.06, 1.15) skewX(6deg) translateY(-4px); }
+  100% { transform: scale(.95, .9) skewX(-3deg); }
+}
+.fx-ember {
+  position: absolute; bottom: 0; left: var(--x); width: 3px; height: 3px; border-radius: 50%;
+  background: #ffb347; box-shadow: 0 0 6px 2px rgba(255, 120, 30, .85); opacity: 0;
+  animation: ember var(--t, 2.2s) ease-out var(--d, 0s) infinite;
+}
+@keyframes ember {
+  0%   { transform: translate(0, 0) scale(1); opacity: 0; }
+  15%  { opacity: 1; }
+  100% { transform: translate(var(--dx, 0), -150px) scale(.2); opacity: 0; }
+}
+
+/* --- modal: frosted glass with a rarity aura --- */
+.modal-backdrop { background: rgba(4, 2, 14, .5); }
+.modal-card {
+  background-color: rgba(14, 10, 34, .55);
+  background-image:
+    radial-gradient(900px 420px at 0% 0%, rgba(var(--rc-rgb), .17), transparent 62%),
+    radial-gradient(700px 380px at 100% 100%, rgba(var(--rc-rgb), .11), transparent 62%);
+  -webkit-backdrop-filter: blur(22px) saturate(1.4); backdrop-filter: blur(22px) saturate(1.4);
+  border-color: rgba(var(--rc-rgb), .38);
+  box-shadow: 0 0 0 1px rgba(var(--rc-rgb), .1), 0 30px 90px -30px rgba(var(--rc-rgb), .55), 0 0 60px -22px rgba(var(--rc-rgb), .4);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .modal-card { background-color: rgba(14, 10, 34, .94); } }
+.modal-card > *:not(.fx-layer) { position: relative; z-index: 1; }
+.modal-card .modal-close { position: absolute; z-index: 3; }
+.modal-card[data-rarity="legendary"] { animation: modal-gold 3.6s ease-in-out infinite; }
+@keyframes modal-gold { 50% { box-shadow: 0 0 0 1px rgba(255, 211, 77, .25), 0 30px 100px -26px rgba(255, 211, 77, .7), 0 0 80px -16px rgba(255, 211, 77, .55); } }
+.modal-card[data-rarity="unique"] { animation: modal-fire 1.6s ease-in-out infinite alternate; }
+@keyframes modal-fire {
+  from { box-shadow: 0 0 0 1px rgba(255, 90, 54, .22), 0 30px 90px -30px rgba(255, 90, 54, .6), 0 0 50px -20px rgba(255, 90, 54, .5); }
+  to   { box-shadow: 0 0 0 1px rgba(255, 150, 40, .3), 0 30px 100px -26px rgba(255, 130, 40, .75), 0 0 80px -16px rgba(255, 130, 40, .65); }
+}
+.modal-preview {
+  background: radial-gradient(ellipse at 50% 45%, rgba(var(--rc-rgb), .28), rgba(8, 5, 24, .6) 72%);
+  border-color: rgba(var(--rc-rgb), .32);
+}
+.modal-card .modal-rarity { color: var(--rc); text-shadow: 0 0 14px rgba(var(--rc-rgb), .55); }
+.modal-card[data-rarity="legendary"] .modal-rarity {
+  background: linear-gradient(110deg, #ffb703, #fff3b0 40%, #ffd34d 60%, #ffb703); background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; text-shadow: none;
+  animation: gold-shine 3.2s linear infinite;
+}
+.modal-card[data-rarity="unique"] .modal-rarity { color: #ff8a4d; animation: ember-text 1.2s ease-in-out infinite alternate; }
+@keyframes ember-text { from { text-shadow: 0 0 8px rgba(255, 90, 54, .6); } to { text-shadow: 0 0 18px rgba(255, 170, 60, .95); } }
+.modal-actions { background: linear-gradient(transparent, rgba(12, 8, 30, .82) 42%); }
+.modal-card .btn.primary { border-color: rgba(var(--rc-rgb), .85); color: var(--rc); }
+.modal-card .btn.primary:hover { background: var(--rc); color: var(--rc-ink); box-shadow: 0 8px 26px -10px rgba(var(--rc-rgb), .9); }
+.modal-card .btn.primary.is-copied, .modal-card .btn.primary.is-copied:hover { background: #9ad17b; border-color: #9ad17b; color: #0b1a07; }
+.btn.icon { padding: 0; width: 46px; height: 46px; display: inline-grid; place-items: center; font-size: 1.25rem; letter-spacing: 0; }
+.btn.ghost { border-color: rgba(255, 255, 255, .2); color: var(--text); }
+.btn.ghost:hover { background: rgba(255, 255, 255, .1); }
+.btn.ghost.is-copied { background: #9ad17b; border-color: #9ad17b; color: #0b1a07; }
+.fav-btn-modal[aria-pressed="true"] { color: #ff4d8d; border-color: #ff4d8d; background: rgba(255, 77, 141, .16); }
+.fav-btn-modal { position: static !important; background: transparent; }
+.modal-nav { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.modal-nav .count { min-width: 64px; text-align: center; font-size: .82rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.btn:disabled { opacity: .35; pointer-events: none; }
+.modal-layout.slide-next { animation: slide-r .38s var(--ease-out); }
+.modal-layout.slide-prev { animation: slide-l .38s var(--ease-out); }
+@keyframes slide-r { from { opacity: 0; transform: translateX(46px); } }
+@keyframes slide-l { from { opacity: 0; transform: translateX(-46px); } }
+
+/* effects that fill the whole modal card */
+.fx-layer { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.fx-layer.fx-fire { -webkit-mask-image: linear-gradient(to top, #000 22%, transparent 70%); mask-image: linear-gradient(to top, #000 22%, transparent 70%); }
+.fx-layer .fx-flame { --h: 110px; }
+.fx-layer .fx-ember { animation-name: ember-big; }
+@keyframes ember-big {
+  0%   { transform: translate(0, 0) scale(1); opacity: 0; }
+  12%  { opacity: 1; }
+  100% { transform: translate(var(--dx, 0), -420px) scale(.2); opacity: 0; }
+}
+.fx-sweep {
+  position: absolute; inset: 0; transform: translateX(-120%);
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 232, 150, .16) 50%, transparent 60%);
+  animation: sweep 5.4s ease-in-out 1.2s infinite;
+}
+
+/* --- card picture grows into the modal preview (View Transitions, Chrome / Edge / Safari 18+) --- */
+::view-transition-group(item-media) { animation-duration: .5s; animation-timing-function: var(--ease-out); }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }
+.modal.vt .modal-card, .modal.vt .modal-backdrop { transition: none; opacity: 1; transform: none; }
+.modal.vt .modal-preview { animation: none !important; }
+
+/* --- galaxy background: the layers are created by script.js --- */
+.galaxy { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% -10%, #1c1048 0%, #0b0626 46%, #04020f 100%); animation: fade-in-slow 1.4s ease backwards; }
+@keyframes fade-in-slow { from { opacity: 0; } }
+.gx-nebula {
+  position: absolute; inset: -20%; will-change: transform;
+  opacity: min(1, calc(.55 * var(--gx-boost, 1)));
+  background:
+    radial-gradient(40% 36% at 20% 24%, rgba(var(--rc-rgb), .55), transparent 70%),
+    radial-gradient(36% 40% at 82% 20%, rgba(124, 58, 237, .5), transparent 70%),
+    radial-gradient(46% 40% at 66% 82%, rgba(46, 84, 224, .4), transparent 70%),
+    radial-gradient(30% 30% at 10% 86%, rgba(204, 64, 200, .34), transparent 70%);
+  animation: nebula-drift 44s ease-in-out infinite alternate; transition: opacity 1s;
+}
+@keyframes nebula-drift { from { transform: translate3d(-2%, -1%, 0) scale(1) rotate(0deg); } to { transform: translate3d(2%, 2%, 0) scale(1.08) rotate(3deg); } }
+.gx-glow {
+  position: absolute; inset: 0; opacity: 0; transition: opacity 1s;
+  background: radial-gradient(60% 55% at 50% 22%, rgba(var(--rc-rgb), .42), transparent 70%);
+  animation: glow-breathe 6s ease-in-out infinite alternate;
+}
+@keyframes glow-breathe { from { transform: scale(1); } to { transform: scale(1.12); } }
+.gx-stars, .gx-stars2 { position: absolute; left: 0; right: 0; top: 0; bottom: -400px; will-change: transform; }
+.gx-stars {
+  background-size: 400px 400px; opacity: .9; animation: stars-up 190s linear infinite;
+  background-image:
+    radial-gradient(1.2px 1.2px at 30px 40px, #fff, transparent), radial-gradient(1px 1px at 120px 210px, #e6dcff, transparent),
+    radial-gradient(1.4px 1.4px at 210px 90px, #fff, transparent), radial-gradient(1px 1px at 300px 320px, #cdb8ff, transparent),
+    radial-gradient(1px 1px at 350px 150px, #fff, transparent), radial-gradient(1.2px 1.2px at 70px 340px, #d9e6ff, transparent),
+    radial-gradient(1px 1px at 250px 250px, #fff, transparent), radial-gradient(1px 1px at 180px 20px, #f1e8ff, transparent);
+}
+.gx-stars2 {
+  background-size: 640px 640px; animation: stars-up 120s linear infinite, star-twinkle 5s ease-in-out infinite alternate;
+  background-image:
+    radial-gradient(2px 2px at 90px 120px, #fff, transparent), radial-gradient(2.4px 2.4px at 420px 300px, #d6c2ff, transparent),
+    radial-gradient(2px 2px at 560px 520px, #fff, transparent), radial-gradient(2.2px 2.2px at 220px 560px, #c7d8ff, transparent);
+}
+@keyframes stars-up { to { transform: translateY(-400px); } }
+@keyframes star-twinkle { from { opacity: .45; } to { opacity: 1; } }
+.gx-fx { position: absolute; left: 0; right: 0; top: 0; bottom: -420px; opacity: 0; transition: opacity 1s; will-change: transform; }
+/* a rarity is selected: stronger, more glittery galaxy */
+html[data-rarity]:not([data-rarity="all"]) { --gx-boost: 1.55; }
+html[data-rarity]:not([data-rarity="all"]) .gx-glow { opacity: 1; }
+html[data-rarity]:not([data-rarity="all"]) .gx-stars { opacity: 1; }
+.galaxy.burst { animation: galaxy-burst .9s ease-out; }
+@keyframes galaxy-burst { 0% { filter: brightness(1); } 30% { filter: brightness(1.6) saturate(1.4); } 100% { filter: brightness(1); } }
+/* legendary: gold star dust */
+html[data-rarity="legendary"] .gx-fx {
+  opacity: 1; background-size: 360px 360px; animation: stars-up 90s linear infinite, star-twinkle 2.2s ease-in-out infinite alternate;
+  background-image:
+    radial-gradient(2.4px 2.4px at 40px 60px, #ffe58a, transparent), radial-gradient(2px 2px at 200px 150px, #fff3c4, transparent),
+    radial-gradient(2.6px 2.6px at 300px 280px, #ffd34d, transparent), radial-gradient(2px 2px at 120px 300px, #fff, transparent),
+    radial-gradient(1.8px 1.8px at 260px 30px, #ffe58a, transparent);
+}
+/* unique: embers rising from a fiery horizon */
+html[data-rarity="unique"] .gx-fx {
+  opacity: 1; background-size: 320px 320px; animation: embers-up 26s linear infinite;
+  background-image:
+    radial-gradient(2.4px 2.4px at 40px 80px, #ffb347, transparent), radial-gradient(2px 2px at 190px 200px, #ff7a2e, transparent),
+    radial-gradient(2.6px 2.6px at 280px 120px, #ffd27a, transparent), radial-gradient(2px 2px at 110px 290px, #ff5a36, transparent);
+}
+@keyframes embers-up { to { transform: translateY(-420px); } }
+html[data-rarity="unique"] .gx-glow { background: radial-gradient(70% 45% at 50% 108%, rgba(255, 90, 40, .55), transparent 70%); }
+@media (max-width: 700px) { .gx-stars2 { display: none; } }
+
+/* --- v12 polish --- */
+/* a stronger, more colorful galaxy (still dark enough for the cards) */
+.galaxy { background: radial-gradient(120% 90% at 50% -10%, #2a1670 0%, #120a3a 44%, #05031a 100%); }
+.gx-nebula { opacity: min(1, calc(.85 * var(--gx-boost, 1))); }
+.gx-nebula { background:
+    radial-gradient(42% 38% at 18% 22%, rgba(var(--rc-rgb), .62), transparent 70%),
+    radial-gradient(38% 42% at 84% 18%, rgba(132, 62, 245, .58), transparent 70%),
+    radial-gradient(48% 42% at 64% 84%, rgba(52, 92, 236, .46), transparent 70%),
+    radial-gradient(34% 32% at 8% 88%, rgba(214, 70, 210, .4), transparent 70%),
+    radial-gradient(30% 26% at 50% 50%, rgba(110, 60, 220, .22), transparent 75%); }
+/* modal controls: the action row stays see-through on desktop, the arrows sit on their own centered row */
+.modal-actions { background: none; }
+@media (max-width: 900px) { .modal-actions { background: linear-gradient(transparent, rgba(12, 8, 30, .55) 42%); } }
+.modal-nav { flex: 1 0 100%; margin-left: 0; justify-content: center; }
+/* modal glitter: bigger and above the content so it really sparkles */
+.fx-layer.fx-glitter { z-index: 2; }
+.fx-layer .fx-star { width: calc(var(--s, 10px) * 1.7); height: calc(var(--s, 10px) * 1.7); }
+/* calmer flames on the small cards: shorter, only in the bottom third */
+.card .fx-fire { top: auto; height: 38%; }
+.card .fx-flame { --h: 40px; height: calc(var(--h) * .75); width: calc(var(--w) * .8); opacity: .72; bottom: -10px; }
+.card .fx-star { width: calc(var(--s, 10px) * 1.25); height: calc(var(--s, 10px) * 1.25); }

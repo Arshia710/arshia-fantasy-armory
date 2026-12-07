@@ -106,7 +106,7 @@ export async function openViewer(container, source, fallbackImg) {
     const height = container.clientHeight || 420;
 
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0c10);
+    // no scene background: the preview box behind the canvas shows the rarity color glow
 
     camera = new THREE.PerspectiveCamera(35, width / height, 0.01, 100);
     camera.position.set(1.2, 1.0, 1.8);

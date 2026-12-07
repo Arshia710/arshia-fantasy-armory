@@ -11,7 +11,7 @@ const WORK_ICONS = {
   helmet: "⛑", chestplate: "🦺", leggings: "👖", boots: "🥾"
 };
 
-const RARITY_ORDER = ["uncommon","common","rare","special","epic","legendary","unique"];
+const RARITY_ORDER = ["common", "uncommon", "rare", "special", "epic", "legendary", "unique"];
 const RARITY_ALIASES = { superior: "rare", exquisite: "epic" };
 
 const ARMOR_TYPES = ["Full Set"];
@@ -37,7 +37,70 @@ const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const CAN_HOVER = window.matchMedia("(hover: hover)").matches;
 const retrigger = (el, cls) => { if (!el) return; el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); };
 let revealObserver = null;
+let fxObserver = null;
 let modalTimer = 0;
+let navList = [];        // the items the modal arrows walk through (the list on screen)
+let currentItem = null;  // item shown in the modal
+let pushedHash = false;  // did opening the modal add a browser-history entry?
+
+// ---- favorites (saved in this browser only) ---------------------------------------
+const FAV_KEY = "faa-favs";
+let FAVS = new Set();
+try { FAVS = new Set(JSON.parse(localStorage.getItem(FAV_KEY) || "[]")); } catch { /* storage blocked: favorites just last for this visit */ }
+let favOnly = false;
+const saveFavs = () => { try { localStorage.setItem(FAV_KEY, JSON.stringify([...FAVS])); } catch { /* ignore */ } };
+
+function refreshFavs() {
+  document.querySelectorAll("[data-fav-id]").forEach((b) => {
+    const on = FAVS.has(b.dataset.favId);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.title = on ? "Remove from favorites" : "Add to favorites";
+  });
+  const n = document.querySelector(".fav-toggle .n");
+  if (n) n.textContent = FAVS.size;
+}
+
+function toggleFav(id, btn) {
+  if (FAVS.has(id)) FAVS.delete(id); else FAVS.add(id);
+  saveFavs();
+  refreshFavs();
+  retrigger(btn, "pop");
+  if (favOnly) setTimeout(() => render(true), 180); // the card disappears from the favorites list
+}
+
+// ---- rarity effects: star glitter (legendary) and flames (unique) -----------------
+const rnd = (a, b) => a + Math.random() * (b - a);
+const starsHtml = (n) =>
+  Array.from({ length: n }, () =>
+    `<i class="fx-star" style="--x:${rnd(4, 92).toFixed(0)}%;--y:${rnd(4, 88).toFixed(0)}%;--s:${rnd(7, 15).toFixed(0)}px;--d:${rnd(0, 3).toFixed(2)}s"></i>`).join("");
+const flamesHtml = (n) =>
+  Array.from({ length: n }, (_, i) =>
+    `<i class="fx-flame" style="--x:${((i * 100) / n + rnd(-3, 3)).toFixed(0)}%;--w:${rnd(26, 46).toFixed(0)}px;--h:${rnd(46, 84).toFixed(0)}px;--t:${rnd(0.45, 0.9).toFixed(2)}s;--d:${(-rnd(0, 1)).toFixed(2)}s"></i>`).join("");
+const embersHtml = (n) =>
+  Array.from({ length: n }, () =>
+    `<i class="fx-ember" style="--x:${rnd(4, 94).toFixed(0)}%;--dx:${rnd(-24, 24).toFixed(0)}px;--t:${rnd(1.6, 3.2).toFixed(2)}s;--d:${(-rnd(0, 3)).toFixed(2)}s"></i>`).join("");
+
+function addCardFx(card, rarity) {
+  if (rarity === "legendary") card.insertAdjacentHTML("beforeend", `<span class="fx fx-glitter" aria-hidden="true">${starsHtml(7)}</span>`);
+  else if (rarity === "unique") card.insertAdjacentHTML("beforeend", `<span class="fx fx-fire" aria-hidden="true">${flamesHtml(6)}${embersHtml(6)}</span>`);
+  else return;
+  if (fxObserver) fxObserver.observe(card);
+}
+
+function setModalFx(rarity) {
+  const card = document.querySelector(".modal-card");
+  card.querySelectorAll(".fx-layer").forEach((n) => n.remove());
+  let html = "";
+  if (rarity === "legendary") html = `<span class="fx-layer fx-glitter" aria-hidden="true">${starsHtml(18)}<i class="fx-sweep"></i></span>`;
+  else if (rarity === "unique") html = `<span class="fx-layer fx-fire" aria-hidden="true">${flamesHtml(14)}${embersHtml(16)}</span>`;
+  if (html) card.insertAdjacentHTML("afterbegin", html);
+}
+
+// ---- galaxy background: it follows the rarity that is selected --------------------
+function setGalaxy(value) {
+  document.documentElement.dataset.rarity = value;
+  retrigger(document.querySelector(".galaxy"), "burst");
+}
 let copyTimer = 0;
 
 // ---- where model and thumbnail files live ---------------------------------------
@@ -129,6 +192,8 @@ Promise.all([
     rebuildTypeChips();
     render();
     startHero();
+    const linked = itemFromHash();
+    if (linked) openModal(linked, { fromHash: true });
   })
   .catch((e) => {
     const empty = $("empty");
@@ -212,6 +277,7 @@ function buildRarity() {
       box.querySelectorAll(".chip").forEach((c) => c.classList.remove("active"));
       b.classList.add("active");
       rarityFilter = value;
+      setGalaxy(value);
       render();
     };
     box.appendChild(b);
@@ -277,6 +343,7 @@ document.querySelectorAll("#group-filters .group-btn").forEach((btn) => {
 function filtered() {
   const q = $("search").value.trim().toLowerCase();
   return items.filter((item) => {
+    if (favOnly && !FAVS.has(item.id)) return false;
     if (groupFilter !== "all" && item.group !== groupFilter) return false;
     // On All: show weapons + Full Set only (not every armor piece)
     if (groupFilter === "all" && item.group === "armor" && item.type !== "Full Set") return false;
@@ -330,12 +397,14 @@ function watchImage(img) {
 function render(fast = false) {
   const list = filtered();
   const box = $("items");
+  if (fxObserver) fxObserver.disconnect();
   box.innerHTML = "";
   box.classList.add("js-reveal");
   const rc = $("result-count");
   const countText = `${list.length} items`;
   if (rc.textContent !== countText) { rc.textContent = countText; retrigger(rc, "tick"); }
   $("empty").classList.toggle("hidden", list.length > 0);
+  $("empty").textContent = favOnly && !FAVS.size ? "No favorites yet - tap the ♥ on any item." : "No items match your filters.";
   const cards = [];
   list.forEach((item) => {
     const card = document.createElement("article");
@@ -345,6 +414,7 @@ function render(fast = false) {
     const icon = TYPE_ICONS[item.type] || "✦";
     const rarity = normalizeRarity(item.rarity);
     card.dataset.rarity = rarity;
+    card.dataset.id = item.id;
     const thumbSrc = thumbUrl(item);
     const thumb = thumbSrc
       ? `<img class="card-thumb" src="${escapeHtml(thumbSrc)}" alt="" loading="lazy" />`
@@ -353,11 +423,17 @@ function render(fast = false) {
       ${thumb}
       <h3>${escapeHtml(item.name)}</h3>
       <div class="meta">${escapeHtml(item.type || "")}</div>
-      <div class="badge-row"><span class="badge r-${rarity}">${escapeHtml(labelRarity(item.rarity))}</span></div>
+      <div class="badge-row"><span class="badge r-${rarity}" data-rarity="${rarity}">${escapeHtml(labelRarity(item.rarity))}</span></div>
+      <button type="button" class="fav-btn" data-fav-id="${escapeHtml(item.id)}" aria-pressed="${FAVS.has(item.id)}" aria-label="Favorite ${escapeHtml(item.name)}" title="${FAVS.has(item.id) ? "Remove from favorites" : "Add to favorites"}">♥</button>
     `;
     watchImage(card.querySelector(".card-thumb"));
-    card.onclick = () => openModal(item);
-    card.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openModal(item); } };
+    card.querySelector(".fav-btn").onclick = (e) => { e.stopPropagation(); toggleFav(item.id, e.currentTarget); };
+    addCardFx(card, rarity);
+    card.onclick = () => openModal(item, { card });
+    card.onkeydown = (e) => {
+      if (e.target !== card) return; // Enter on the heart must not open the modal
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openModal(item, { card }); }
+    };
     box.appendChild(card);
     cards.push(card);
   });
@@ -368,7 +444,55 @@ function escapeHtml(s) {
   return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
 
-function openModal(item) {
+// ---- item modal: arrows, favorites, share, deep links, view transition, rarity look ----
+const canViewTransition = () => !REDUCED && typeof document.startViewTransition === "function";
+const mediaOf = (card) => card && card.querySelector(".card-thumb, .card-icon");
+const cardOf = (id) => [...document.querySelectorAll("#items .card")].find((c) => c.dataset.id === id) || null;
+const inView = (el) => {
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.top < window.innerHeight && r.right > 0 && r.left < window.innerWidth;
+};
+
+function openModal(item, opts = {}) {
+  const modal = $("modal");
+  const wasOpen = !modal.classList.contains("hidden") && !modal.classList.contains("is-closing");
+  // the arrows walk through the list that is on screen (a deep link may point to an item the filters hide)
+  navList = filtered();
+  if (!navList.some((x) => x.id === item.id)) navList = items.slice();
+  // link to this item: #id (Back closes the modal, the link can be shared)
+  if (!opts.fromHash) {
+    const h = "#" + encodeURIComponent(item.id);
+    if (!wasOpen) { history.pushState(null, "", h); pushedHash = true; }
+    else history.replaceState(null, "", h);
+  }
+  const card = opts.card || (!wasOpen ? cardOf(item.id) : null);
+  const from = !wasOpen && canViewTransition() && card && inView(card) ? mediaOf(card) : null;
+  if (from) {
+    // the card picture grows into the modal preview (Chrome / Edge / Safari 18+; others just fade)
+    from.style.viewTransitionName = "item-media";
+    modal.classList.add("vt");
+    const t = document.startViewTransition(() => {
+      from.style.viewTransitionName = ""; // a name may exist only once in the new state: it moves to the preview
+      fillModal(item, opts, wasOpen);
+      $("modal-preview").style.viewTransitionName = "item-media";
+    });
+    t.finished.finally(() => {
+      from.style.viewTransitionName = "";
+      $("modal-preview").style.viewTransitionName = "";
+      modal.classList.remove("vt");
+    });
+    return;
+  }
+  fillModal(item, opts, wasOpen);
+}
+
+function fillModal(item, opts, wasOpen) {
+  currentItem = item;
+  const rarity = normalizeRarity(item.rarity);
+  const modal = $("modal");
+  const mcard = modal.querySelector(".modal-card");
+  mcard.dataset.rarity = rarity;
+  setModalFx(rarity);
   $("modal-title").textContent = item.name;
   $("modal-rarity").textContent = labelRarity(item.rarity);
   $("modal-type").textContent = item.type || "";
@@ -403,6 +527,8 @@ function openModal(item) {
     el.title = w;
     works.appendChild(el);
   });
+
+  // copy name
   const copyName = item.copy_name || item.name;
   const btn = $("copy-btn");
   const toast = $("copy-toast");
@@ -427,12 +553,56 @@ function openModal(item) {
       prompt("Copy this name:", copyName);
     }
   };
-  clearTimeout(modalTimer);
-  const modal = $("modal");
-  modal.classList.remove("hidden", "is-closing");
-  lockScroll(true);
-  void modal.offsetWidth; // start the transition from the closed state
-  modal.classList.add("is-open");
+
+  // favorite, share, arrows
+  const fav = $("fav-modal");
+  fav.dataset.favId = item.id;
+  fav.onclick = () => toggleFav(item.id, fav);
+  refreshFavs();
+  const share = $("share-btn");
+  share.classList.remove("is-copied");
+  share.textContent = "Share";
+  share.onclick = () => shareItem(item, share);
+  const i = navList.findIndex((x) => x.id === item.id);
+  $("nav-count").textContent = `${i + 1} / ${navList.length}`;
+  const single = navList.length < 2;
+  $("nav-prev").disabled = single;
+  $("nav-next").disabled = single;
+  if (opts.dir) { // slide the content in from the side the arrow points to
+    const layout = modal.querySelector(".modal-layout");
+    layout.classList.remove("slide-next", "slide-prev");
+    retrigger(layout, opts.dir > 0 ? "slide-next" : "slide-prev");
+  }
+
+  if (!wasOpen) {
+    clearTimeout(modalTimer);
+    modal.classList.remove("hidden", "is-closing");
+    lockScroll(true);
+    void modal.offsetWidth; // start the transition from the closed state
+    modal.classList.add("is-open");
+  }
+}
+
+function stepModal(dir) {
+  if (!currentItem || navList.length < 2) return;
+  const i = navList.findIndex((x) => x.id === currentItem.id);
+  openModal(navList[(i + dir + navList.length) % navList.length], { dir });
+}
+
+async function shareItem(item, btn) {
+  const url = location.origin + location.pathname + "#" + encodeURIComponent(item.id);
+  const done = (text) => {
+    btn.classList.add("is-copied");
+    btn.textContent = text;
+    setTimeout(() => { btn.classList.remove("is-copied"); btn.textContent = "Share"; }, 1800);
+  };
+  try {
+    if (navigator.share && /Android|iPhone|iPad/i.test(navigator.userAgent)) { await navigator.share({ title: item.name, url }); return; }
+    await navigator.clipboard.writeText(url);
+    done("Link copied ✓");
+  } catch {
+    prompt("Copy this link:", url);
+  }
 }
 
 // hiding the page scrollbar must not make the page jump sideways
@@ -448,22 +618,61 @@ function lockScroll(on) {
   }
 }
 
-function closeModal() {
+function closeModal(fromHash = false) {
   const modal = $("modal");
   if (modal.classList.contains("hidden") || modal.classList.contains("is-closing")) return;
-  modal.classList.remove("is-open");
-  modal.classList.add("is-closing");
-  const done = () => {
+  // history: the browser Back button already moved us when fromHash; otherwise undo what opening added
+  if (fromHash) pushedHash = false;
+  else if (pushedHash) { pushedHash = false; history.back(); }
+  else if (location.hash) history.replaceState(null, "", location.pathname + location.search);
+
+  const finish = () => {
     import("./viewer.js").then((mod) => mod.closeViewer()).catch(() => {});
     modal.classList.add("hidden");
-    modal.classList.remove("is-closing");
+    modal.classList.remove("is-closing", "is-open");
     lockScroll(false);
+    currentItem = null;
   };
-  if (REDUCED) done();
-  else modalTimer = setTimeout(done, 260); // lets the close animation play first
+  modal.classList.add("is-closing");
+  const card = currentItem ? cardOf(currentItem.id) : null;
+  const to = card && inView(card) ? mediaOf(card) : null;
+  if (canViewTransition() && to) {
+    // the preview shrinks back into the card it came from
+    const prev = $("modal-preview");
+    prev.style.viewTransitionName = "item-media";
+    modal.classList.add("vt");
+    const t = document.startViewTransition(() => {
+      prev.style.viewTransitionName = "";
+      finish();
+      to.style.viewTransitionName = "item-media";
+    });
+    t.finished.finally(() => { to.style.viewTransitionName = ""; modal.classList.remove("vt"); });
+    return;
+  }
+  modal.classList.remove("is-open");
+  if (REDUCED) finish();
+  else modalTimer = setTimeout(finish, 260); // lets the close animation play first
 }
 $("modal").addEventListener("click", (e) => { if (e.target.hasAttribute("data-close")) closeModal(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { closeModal(); return; }
+  const open = !$("modal").classList.contains("hidden") && !$("modal").classList.contains("is-closing");
+  if (!open || e.target.closest("input, select, textarea")) return;
+  if (e.key === "ArrowRight") stepModal(1);
+  else if (e.key === "ArrowLeft") stepModal(-1);
+});
+
+// browser Back / Forward / a typed #link
+function itemFromHash() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  return id ? items.find((i) => i.id === id) || null : null;
+}
+function onHash() {
+  const it = itemFromHash();
+  if (!it) { closeModal(true); return; }
+  const modal = $("modal");
+  if (!currentItem || currentItem.id !== it.id || modal.classList.contains("hidden")) openModal(it, { fromHash: true });
+}
 
 function startHero() {
   const pool = items.filter((i) => i.group === "weapon");
@@ -503,6 +712,60 @@ function startHero() {
 
 // ---- scroll progress, back-to-top, header shadow, card light, search debounce ---------
 function initMotion() {
+  // galaxy background (stars + nebula) behind everything; its color follows the selected rarity
+  document.documentElement.dataset.rarity = "all";
+  const galaxy = document.createElement("div");
+  galaxy.className = "galaxy";
+  galaxy.setAttribute("aria-hidden", "true");
+  galaxy.innerHTML = '<div class="gx-nebula"></div><div class="gx-glow"></div><div class="gx-stars"></div><div class="gx-stars2"></div><div class="gx-fx"></div>';
+  document.body.prepend(galaxy);
+
+  // extra modal buttons: favorite, share, previous / next
+  const actions = document.querySelector(".modal-actions");
+  actions.insertAdjacentHTML("beforeend", `
+    <button type="button" class="btn icon fav-btn-modal" id="fav-modal" data-fav-id="" aria-pressed="false" aria-label="Favorite">♥</button>
+    <button type="button" class="btn ghost" id="share-btn">Share</button>
+    <span class="modal-nav">
+      <button type="button" class="btn icon" id="nav-prev" aria-label="Previous item">‹</button>
+      <span class="count" id="nav-count" aria-live="polite"></span>
+      <button type="button" class="btn icon" id="nav-next" aria-label="Next item">›</button>
+    </span>`);
+  $("nav-prev").onclick = () => stepModal(-1);
+  $("nav-next").onclick = () => stepModal(1);
+  // swipe left / right on the info side (the 3D preview keeps its own touch rotation)
+  let sx = null, sy = 0;
+  const mc = document.querySelector(".modal-card");
+  mc.addEventListener("touchstart", (e) => {
+    if (e.target.closest(".modal-preview")) { sx = null; return; }
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY;
+  }, { passive: true });
+  mc.addEventListener("touchend", (e) => {
+    if (sx === null) return;
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) stepModal(dx < 0 ? 1 : -1);
+  }, { passive: true });
+
+  // favorites toggle next to the group buttons
+  const favToggle = document.createElement("button");
+  favToggle.type = "button";
+  favToggle.className = "fav-toggle";
+  favToggle.setAttribute("aria-pressed", "false");
+  favToggle.innerHTML = '♥ Favorites <span class="n">0</span>';
+  favToggle.onclick = () => {
+    favOnly = !favOnly;
+    favToggle.setAttribute("aria-pressed", favOnly ? "true" : "false");
+    render();
+  };
+  $("group-filters").appendChild(favToggle);
+  refreshFavs();
+
+  // glitter / flame cards only animate while they are on screen
+  if ("IntersectionObserver" in window) {
+    fxObserver = new IntersectionObserver((entries) => entries.forEach((e) => e.target.classList.toggle("vis", e.isIntersecting)), { rootMargin: "80px" });
+  }
+  window.addEventListener("hashchange", onHash);
+
   const header = document.querySelector(".site-header");
   const bar = document.createElement("div");
   bar.className = "scroll-progress";
